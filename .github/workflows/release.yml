@@ -1,0 +1,191 @@
+name: Hyboard0 release
+
+on:
+    workflow_dispatch:
+        inputs:
+            bump:
+                description: Version bump
+                type: choice
+                options: [patch, minor, major]
+                default: patch
+    push:
+        tags: ['hy-v*']
+
+permissions:
+    contents: write
+
+concurrency:
+    group: hyboard0-release
+    cancel-in-progress: false
+
+jobs:
+    release:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - uses: actions/setup-java@v6
+              with:
+                  distribution: temurin
+                  java-version: '21'
+
+            - uses: gradle/actions/setup-gradle@v6
+
+            - name: Version
+              env:
+                  BUMP: ${{ inputs.bump || 'patch' }}
+              run: |
+                  if [[ "$GITHUB_REF" == refs/tags/hy-v* ]]; then
+                    VER="${GITHUB_REF_NAME#hy-v}"
+                  else
+                    LAST=$(git tag -l 'hy-v*' | sed 's/^hy-v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+                    if [ -z "$LAST" ]; then
+                      VER=1.0.0
+                    else
+                      IFS=. read -r A B C <<< "$LAST"
+                      case "$BUMP" in
+                        major) VER="$((A+1)).0.0" ;;
+                        minor) VER="$A.$((B+1)).0" ;;
+                        *)     VER="$A.$B.$((C+1))" ;;
+                      esac
+                    fi
+                  fi
+                  [[ "$VER" =~ ^[0-9]+\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || { echo "Bad version: $VER"; exit 1; }
+                  IFS=. read -r A B C <<< "$VER"
+                  echo "VER=$VER" >> "$GITHUB_ENV"
+                  echo "CODE=$((10#$A*1000000 + 10#$B*1000 + 10#$C))" >> "$GITHUB_ENV"
+
+            - name: Rebrand
+              run: |
+                  python3 -I - <<'PY'
+                  import os, re, sys
+                  from pathlib import Path
+
+                  PKG, NAME = "git.blackspectrum.heliboard", "Hyboard0"
+                  REPO = "https://github.com/" + os.environ["GITHUB_REPOSITORY"]
+                  main = Path("app/src/main")
+                  res = main / "res"
+                  java = main / "java/helium314/keyboard"
+
+                  def sub(path, pattern, new):
+                      text, n = re.subn(pattern, lambda m: new, path.read_text(encoding="utf-8"))
+                      if not n:
+                          sys.exit(f"{path}: no match for {pattern}")
+                      path.write_text(text, encoding="utf-8")
+
+                  def write(rel, text):
+                      p = res / rel
+                      p.parent.mkdir(parents=True, exist_ok=True)
+                      p.write_text(text, encoding="utf-8")
+
+                  # package, version
+                  gradle = Path("app/build.gradle.kts")
+                  sub(gradle, r'applicationId = "[^"]+"', f'applicationId = "{PKG}"')
+                  sub(gradle, r'versionCode = \d+', f'versionCode = {os.environ["CODE"]}')
+                  sub(gradle, r'versionName = "[^"]+"', f'versionName = "{os.environ["VER"]}"')
+                  # provider authorities (must differ to install next to HeliBoard)
+                  for f in ("values/clip_provider.xml", "values/gesture_data.xml"):
+                      sub(res / f, r'helium314\.keyboard\.', PKG + ".")
+
+                  # app name
+                  brand = re.compile(r'(?:HeliBoard|Heliboard)(?! Gesture Data)')
+                  entry = r'[ \t]*<string name="({})"[^>]*?(?:/>|>.*?</string>)\n?'
+                  base = (res / "values/strings.xml").read_text(encoding="utf-8")
+                  keys = [m[1] for m in re.finditer(r'<string name="([^"]+)"[^>]*>(.*?)</string>', base, re.S)
+                          if brand.search(m[2])]
+                  localized = re.compile(entry.format("|".join(keys)), re.S)
+                  for f in res.glob("values*/*.xml"):
+                      old = f.read_text(encoding="utf-8")
+                      new = brand.sub(NAME, old)
+                      if f.parent.name != "values":
+                          # transliterated names: drop, so English (renamed) is used
+                          new = localized.sub(lambda m: m[0] if NAME in m[0] or "HeliBoard" in m[0] else "", new)
+                      if new != old:
+                          f.write_text(new, encoding="utf-8")
+                  for f in java.rglob("*.kt"):
+                      old = f.read_text(encoding="utf-8")
+                      new = re.sub(r'"HeliBoard(?=[ "])', '"' + NAME, old)
+                      if new != old:
+                          f.write_text(new, encoding="utf-8")
+
+                  # About screen: GitHub link and icon
+                  about = java / "settings/screens/AboutScreen.kt"
+                  sub(about, r'Links\.GITHUB\.toUri\(\)', f'"{REPO}".toUri()')
+                  sub(about, r'R\.mipmap\.ic_launcher_round', "R.drawable.ic_hy_app")
+                  sub(res / "layout/fake_toast.xml", r'@mipmap/ic_launcher_round', "@drawable/ic_hy_app")
+
+                  # icon: JetBrains Mono Bold "H" + subscript "0" as vector paths
+                  H = "M35.37 68.23V31.78H41.61V46.41H51.4V31.78H57.64V68.23H51.4V52.05H41.61V68.23Z"
+                  ZERO = ("M66.26 76.22Q64.31 76.22 62.88 75.48Q61.45 74.74 60.67 73.39Q59.89 72.05 59.89 70.24V61.61"
+                          "Q59.89 59.8 60.67 58.45Q61.45 57.11 62.88 56.36Q64.31 55.62 66.26 55.62Q68.21 55.62 69.64 56.36"
+                          "Q71.07 57.11 71.85 58.45Q72.63 59.8 72.63 61.61V70.24Q72.63 72.05 71.85 73.39"
+                          "Q71.07 74.74 69.64 75.48Q68.21 76.22 66.26 76.22ZM66.26 73.26Q67.69 73.26 68.54 72.43"
+                          "Q69.39 71.61 69.39 70.24V61.61Q69.39 60.24 68.55 59.41Q67.72 58.59 66.26 58.59"
+                          "Q64.8 58.59 63.97 59.41Q63.13 60.24 63.13 61.61V70.24Q63.13 71.61 63.98 72.43"
+                          "Q64.83 73.26 66.26 73.26ZM66.26 67.71Q65.44 67.71 64.94 67.19Q64.45 66.66 64.45 65.84"
+                          "Q64.45 65.02 64.94 64.52Q65.44 64.03 66.26 64.03Q67.08 64.03 67.58 64.52"
+                          "Q68.07 65.02 68.07 65.84Q68.07 66.66 67.58 67.19Q67.08 67.71 66.26 67.71Z")
+                  SQUIRCLE = "M36 0C8 0 0 8 0 36C0 64 8 72 36 72C64 72 72 64 72 36C72 8 64 0 36 0Z"
+                  NS = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+                  glyphs = "".join(f'<path android:fillColor="#FFFFFF" android:pathData="{d}"/>' for d in (H, ZERO))
+
+                  for p in [*res.glob("mipmap*/ic_launcher*"), *res.glob("drawable*/ic_launcher_*")]:
+                      p.unlink()
+                  write("drawable/ic_hy_foreground.xml",
+                        f'<vector {NS} android:width="108dp" android:height="108dp" '
+                        f'android:viewportWidth="108" android:viewportHeight="108">{glyphs}</vector>')
+                  write("drawable/ic_hy_squircle.xml",
+                        f'<vector {NS} android:width="48dp" android:height="48dp" '
+                        f'android:viewportWidth="72" android:viewportHeight="72">'
+                        f'<path android:fillColor="#000000" android:pathData="{SQUIRCLE}"/>'
+                        f'<group android:translateX="-18" android:translateY="-18">{glyphs}</group></vector>')
+                  # layer-list wrapper stops the settings UI from tinting the vector
+                  layer = f'<layer-list {NS}><item android:drawable="@drawable/ic_hy_squircle"/></layer-list>'
+                  write("drawable/ic_hy_app.xml", layer)
+                  adaptive = (f'<adaptive-icon {NS}>'
+                              '<background android:drawable="@android:color/black"/>'
+                              '<foreground android:drawable="@drawable/ic_hy_foreground"/>'
+                              '<monochrome android:drawable="@drawable/ic_hy_foreground"/>'
+                              '</adaptive-icon>')
+                  for n in ("ic_launcher", "ic_launcher_round"):
+                      write(f"mipmap-anydpi/{n}.xml", layer)
+                      write(f"mipmap-anydpi-v26/{n}.xml", adaptive)
+                  PY
+
+            - name: Keystore
+              env:
+                  KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+              run: |
+                  [ -n "$KEYSTORE_BASE64" ] || { echo "Secret KEYSTORE_BASE64 is missing"; exit 1; }
+                  echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+            - name: Build
+              run: |
+                  chmod +x gradlew
+                  ./gradlew assembleRelease -Dorg.gradle.jvmargs=-Xmx4g
+
+            - name: Sign
+              env:
+                  KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+                  KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+                  KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+              run: |
+                  BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+                  "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/*.apk aligned.apk
+                  "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" \
+                    --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "Hyboard0-$VER.apk" aligned.apk
+                  "$BT/apksigner" verify "Hyboard0-$VER.apk"
+
+            - name: Release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  TAG="hy-v$VER"
+                  if gh release view "$TAG" >/dev/null 2>&1; then
+                    gh release upload "$TAG" "Hyboard0-$VER.apk" --clobber
+                  else
+                    gh release create "$TAG" "Hyboard0-$VER.apk" --target "$GITHUB_SHA" \
+                      --title "Hyboard0 $VER" --generate-notes
+                  fi
