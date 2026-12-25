@@ -111,6 +111,7 @@ internal class EmojiCategory(private val context: Context, private val layoutSet
     val recentTabId get() = getTabIdFromCategoryId(Category.RECENTS)
 
     private fun computeCategoryPageCount(category: Category): Int {
+        if (category == Category.EMOTICONS) return 1
         val keyboard = layoutSet.getKeyboard(category.element)
         return (keyboard.sortedKeys.size - 1) / computeMaxKeyCountPerPage() + 1
     }
@@ -144,12 +145,13 @@ internal class EmojiCategory(private val context: Context, private val layoutSet
             }
 
             val keyboard = layoutSet.getKeyboard(category.element)
-            val keyCountPerPage = computeMaxKeyCountPerPage()
+            val keyCountPerPage = if (category == Category.EMOTICONS) keyboard.sortedKeys.size.coerceAtLeast(1) else computeMaxKeyCountPerPage()
             val sortedKeysPages = sortKeysGrouped(keyboard.sortedKeys, keyCountPerPage)
             for (pageId in sortedKeysPages.indices) {
                 val tempKeyboard = DynamicGridKeyboard.ofKeyCount(prefs,
                     layoutSet.getKeyboard(KeyboardElement.EMOJI_RECENTS),
                     keyCountPerPage, category == Category.RECENTS, currentWidth)
+                if (category == Category.EMOTICONS) tempKeyboard.useEmoticonGrid()
                 for (emojiKey in sortedKeysPages[pageId]) {
                     if (emojiKey == null) {
                         break

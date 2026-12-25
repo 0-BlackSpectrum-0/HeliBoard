@@ -9,12 +9,14 @@ package helium314.keyboard.keyboard.emoji;
 import static helium314.keyboard.keyboard.internal.keyboard_parser.EmojiParserKt.EMOJI_HINT_LABEL;
 
 import android.content.SharedPreferences;
+import android.graphics.Paint;
 import android.text.TextUtils;
 
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.StringUtils;
+import helium314.keyboard.latin.common.StringUtilsKt;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -37,14 +39,19 @@ import java.util.Locale;
 final class DynamicGridKeyboard extends Keyboard {
     private static final String TAG = DynamicGridKeyboard.class.getSimpleName();
     private final Object mLock = new Object();
+    static final float EMOTICON_TEXT_RATIO = 0.4f;
 
-    private final int mHorizontalStep;
-    private final int mHorizontalGap;
+    private int mHorizontalStep;
+    private int mHorizontalGap;
     private final int mVerticalStep;
-    private final int mColumnsNum;
+    private int mColumnsNum;
     private final int mMaxKeyCount;
     private final boolean mFixedRowCount;
     private final boolean mIsRecents;
+    private boolean mIsEmoticonGrid;
+    private int mMaxColumnSpan;
+    private final Paint mLabelPaint = new Paint();
+    private int mNextIndex;
     private final ArrayDeque<GridKey> mGridKeys = new ArrayDeque<>();
     private final ArrayDeque<Key> mPendingKeys = new ArrayDeque<>();
 
@@ -83,6 +90,26 @@ final class DynamicGridKeyboard extends Keyboard {
         mMaxKeyCount = fixedRowCount? maxCount * getOccupiedColumnCount() : maxCount;
         mFixedRowCount = fixedRowCount;
         mIsRecents = isRecents;
+        mMaxColumnSpan = getLongestColumnRun();
+    }
+
+    void useEmoticonGrid() {
+        mIsEmoticonGrid = true;
+        mColumnsNum = Math.max(4, Math.round(mBaseWidth / (mVerticalStep * 2.6f)));
+        mHorizontalGap = 0;
+        mHorizontalStep = mBaseWidth / mColumnsNum;
+        mEmptyColumnIndices.clear();
+        final float spacerWidth = Settings.getValues().mSplitKeyboardSpacerRelativeWidth * mBaseWidth;
+        if(spacerWidth > 0) setSpacerColumns(spacerWidth);
+        mMaxColumnSpan = getLongestColumnRun();
+    }
+
+    boolean ismIsEmoticonGrid() {
+        return mIsEmoticonGrid;
+    }
+
+    int getGridWidth() {
+        return mColumnsNum * mHorizontalStep;
     }
 
     private void setSpacerColumns(final float spacerWidth) {
@@ -124,8 +151,8 @@ final class DynamicGridKeyboard extends Keyboard {
 
     // height is dynamic if we don't have a fixed row count
     int getOccupiedHeight() {
-        final int count = mFixedRowCount ? mMaxKeyCount : mGridKeys.size();
-        final int row = (count - 1) / getOccupiedColumnCount() + 1;
+        final int row = mFixedRowCount ? (mMaxKeyCount - 1) / getOccupiedColumnCount() + 1
+                                       : (mNextIndex - 1) / mColumnsNum + 1;
         return row * mVerticalStep;
     }
 
@@ -151,6 +178,7 @@ final class DynamicGridKeyboard extends Keyboard {
         synchronized (mLock) {
             mGridKeys.remove(key);
             mCachedGridKeys = null;
+            mNextIndex = 0;
             updateCoordinates();
         }
     }
@@ -217,17 +245,60 @@ final class DynamicGridKeyboard extends Keyboard {
 
     private void updateCoordinates() {
         int index = 0;
+        GridKey previous = null;
         for (GridKey gridKey : mGridKeys) {
-            while (mEmptyColumnIndices.contains(index % mColumnsNum)) {
+            if (gridKey.mSpan == 0) gridKey.mSpan = getColumnSpan(gridKey);
+            final int span = gridKey.mSpan;
+            while (!fits(index, span)) {
+                final int column = index % mColumnsNum;
+                if(mIsEmoticonGrid && previous != null && column != 0 && !mEmptyColumnIndices.contains(column) && !mEmptyColumnIndices.contains(column - 1)) {
+                    previous.stretch(mHorizontalStep);
+                }
                 index++;
             }
-            int keyX0 = getKeyX0(index);
-            int keyY0 = getKeyY0(index);
-            int keyX1 = getKeyX1(index);
-            int keyY1 = getKeyY1(index);
+            final int last = index + span - 1;
+            final int keyX0 = getKeyX0(index);
+            final int keyY0 = getKeyY0(index);
+            final int keyX1 = getKeyX1(last);
+            final int keyY1 = getKeyY1(index);
             gridKey.updateCoordinates(keyX0, keyY0, keyX1, keyY1);
-            index++;
+            if(mIsEmoticonGrid) gridKey.setSize(keyX1 - keyX0, keyY1 - keyY0);
+            else if (span > 1) gridKey.setSize(keyX1 - keyX0 - mHorizontalGap, gridKey.getHeight());
+            previous = gridKey;
+            index += span;
         }
+        mNextIndex = index;
+    }
+
+    // emojis take one column, emoticons take as many columns as their text needs
+    private int getColumnSpan(final Key key) {
+        final String label = key.getLabel();
+        if (label == null || StringUtilsKt.isSingleGrapheme(label)) return 1;
+        final int height = mIsEmoticonGrid ? mVerticalStep : key.getHeight();
+        mLabelPaint.setTextSize(height * EMOTICON_TEXT_RATIO);
+        final float width = mLabelPaint.measureText(label) + mLabelPaint.getTextSize() + mHorizontalGap;
+        final int span = (int) Math.ceil(width / mHorizontalStep);
+        return Math.min(Math.max(span, mIsEmoticonGrid ? 1 : 2), mMaxColumnSpan);
+    }
+
+    // whether a key fits into its row without crossing the split keyboard gap
+    private boolean fits(final int index, final int span) {
+        final int column = index % mColumnsNum;
+        if (column + span > mColumnsNum) return false;
+        for (int i = column; i < column + span; i++) {
+            if (mEmptyColumnIndices.contains(i)) return false;
+        }
+        return true;
+    }
+
+    private int getLongestColumnRun() {
+        int longest = 0;
+        int current = 0;
+        for (int i = 0; i < mColumnsNum; i++) {
+            current = mEmptyColumnIndices.contains(i) ? 0 : current + 1;
+            longest = Math.max(longest, current);
+        }
+        return longest;
     }
 
     private void saveRecentKey(@Nullable Key key) {
@@ -291,12 +362,11 @@ final class DynamicGridKeyboard extends Keyboard {
 
     private int getKeyY0(final int index) {
         final int row = index / mColumnsNum;
-        return row * mVerticalStep + mVerticalGap / 2;
+        return row * mVerticalStep + (mIsEmoticonGrid ? 0 : mVerticalGap / 2);
     }
 
     private int getKeyY1(final int index) {
-        final int row = index / mColumnsNum + 1;
-        return row * mVerticalStep + mVerticalGap / 2;
+        return getKeyY0(index) + mVerticalStep;
     }
 
     @NonNull
@@ -328,16 +398,41 @@ final class DynamicGridKeyboard extends Keyboard {
     static final class GridKey extends Key {
         private int mCurrentX;
         private int mCurrentY;
+        private int mCurrentHeight;
+        private int mCurrentWidth;
+        private int mSpan;
+
 
         public GridKey(@NonNull final Key originalKey, @Nullable final PopupKeySpec[] popupKeys,
              @Nullable final String labelHint, final int backgroundType) {
             super(originalKey, popupKeys, labelHint, backgroundType);
+            mCurrentWidth = super.getWidth();
+            mCurrentHeight = super.getHeight();
         }
 
         public void updateCoordinates(final int x0, final int y0, final int x1, final int y1) {
             mCurrentX = x0;
             mCurrentY = y0;
             getHitBox().set(x0, y0, x1, y1);
+        }
+
+        void setSize(final int width, final int height) {
+            mCurrentHeight = height;
+            mCurrentWidth = width;
+        }
+        void stretch(final int extraWidth){
+            mCurrentWidth += extraWidth;
+            getHitBox().right += extraWidth;
+        }
+
+        @Override
+        public int getHeight() {
+            return mCurrentHeight;
+        }
+
+        @Override
+        public int getWidth() {
+            return mCurrentWidth;
         }
 
         @Override

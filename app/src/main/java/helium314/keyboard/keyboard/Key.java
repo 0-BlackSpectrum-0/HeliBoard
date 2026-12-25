@@ -821,8 +821,8 @@ public class Key implements Comparable<Key> {
 
     public final int getDrawWidth() {
         final OptionalAttributes attrs = mOptionalAttributes;
-        return (attrs == null) ? mWidth
-                : mWidth - attrs.mVisualInsetsLeft - attrs.mVisualInsetsRight;
+        return (attrs == null) ? getWidth()
+                               : getWidth() - attrs.mVisualInsetsLeft - attrs.mVisualInsetsRight;
     }
 
     /**

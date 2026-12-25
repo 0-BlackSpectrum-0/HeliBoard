@@ -9,6 +9,7 @@ package helium314.keyboard.keyboard.emoji;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -16,7 +17,11 @@ import android.os.Handler;
 import android.util.AttributeSet;
 import android.widget.LinearLayout;
 import helium314.keyboard.keyboard.PopupTextView;
+import helium314.keyboard.keyboard.KeyboardTypeface;
+import helium314.keyboard.keyboard.internal.KeyDrawParams;
 import helium314.keyboard.latin.utils.Log;
+import helium314.keyboard.latin.common.ColorType;
+import helium314.keyboard.latin.common.StringUtilsKt;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -119,6 +124,40 @@ public final class EmojiPageKeyboardView extends KeyboardView implements
         setFitsSystemWindows(false);
     }
 
+    //emoticons buttons
+    @Override
+    protected void onDrawKeyTopVisuals(@NonNull final Key key, @NonNull final Canvas canvas, @NonNull final Paint paint, @NonNull final KeyDrawParams params) {
+        final Keyboard keyboard = getKeyboard();
+        final boolean inTable = keyboard instanceof  DynamicGridKeyboard && ((DynamicGridKeyboard) keyboard).ismIsEmoticonGrid();
+        final String label = key.getLabel();
+        if (label == null || (!inTable && StringUtilsKt.isSingleGrapheme(label))){
+            super.onDrawKeyTopVisuals(key, canvas, paint, params);
+            return;
+        }
+        final float width = key.getDrawWidth();
+        final float height = key.getHeight();
+        final int textColor = Settings.getValues().mColors.get(ColorType.EMOJI_KEY_TEXT);
+
+        if (inTable) {
+            final float line = getResources().getDisplayMetrics().density * 0.75f;
+            paint.setColor(textColor);
+            paint.setAlpha(0x50);
+            if (key.getX() + key.getWidth() < ((DynamicGridKeyboard)keyboard).getGridWidth()) {
+                canvas.drawRect(width - line, 0, width, height, paint);
+            }
+            canvas.drawRect(0, height - line, width, height, paint);
+        }
+
+        paint.setColor(textColor);
+        paint.setTypeface(KeyboardTypeface.resolve(label, key.selectTypeface(params)));
+        paint.setTextSize(height * DynamicGridKeyboard.EMOTICON_TEXT_RATIO);
+        paint.setTextAlign(Paint.Align.CENTER);
+        final float maxWidth = width * 0.9f;
+        final float textWidth = paint.measureText(label);
+        if(textWidth > maxWidth) paint.setTextSize(paint.getTextSize() * maxWidth / textWidth);
+        canvas.drawText(label, width/2, (height - paint.ascent() - paint.descent()) / 2, paint);
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final Keyboard keyboard = getKeyboard();
@@ -171,6 +210,8 @@ public final class EmojiPageKeyboardView extends KeyboardView implements
     @Override
     public void setKeyboard(@NonNull final Keyboard keyboard) {
         super.setKeyboard(keyboard);
+        final boolean isTable = keyboard instanceof DynamicGridKeyboard && ((DynamicGridKeyboard)keyboard).ismIsEmoticonGrid();
+        setLayerType(isTable ? LAYER_TYPE_NONE : LAYER_TYPE_HARDWARE,null);
         mKeyDetector.setKeyboard(keyboard, 0 /* correctionX */, 0 /* correctionY */);
         mPopupKeysKeyboardCache.clear();
         if (AccessibilityUtils.Companion.getInstance().isAccessibilityEnabled()) {

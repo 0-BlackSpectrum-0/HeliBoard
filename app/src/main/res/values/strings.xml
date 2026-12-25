@@ -32,6 +32,10 @@
     <string name="emoji_dictionary_required">An emoji dictionary is required for this feature to work. Dictionaries in .dict format can be downloaded %s.</string>
     <!-- Option to show emoji descriptions on long press -->
     <string name="show_emoji_descriptions">Show emoji description on long press</string>
+    <!-- Title of the setting for editing the emoticon list -->
+    <string name="emoticons_title">Edit emoticons</string>
+    <!-- Description shown when editing the emoticon list -->
+    <string name="emoticons_message">One emoticon per line</string>
     <!-- Option to control whether or not to show a popup with a larger font on each key press. -->
     <string name="popup_on_keypress">Popup on keypress</string>
     <!-- Option whether the keyboard can be hidden by swiping down on the toolbar -->
@@ -1320,6 +1324,7 @@ New dictionary:
     <!-- Link text for gesture data visualization tool (parsed as HTML)
      string will probably be removed once data gathering is finished (end of 2026 latest) -->
     <string name="gesture_data_swipe_o_scope">Tool for visualizing gesture data: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
+    <string name="prefs_emoji_bottom_row_scale">Emoji and clipboard bottom row scale</string>
 
     <!-- new strings should go above the section for gesture data gathering -->
 </resources>
