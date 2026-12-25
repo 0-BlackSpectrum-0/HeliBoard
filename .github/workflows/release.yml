@@ -63,7 +63,7 @@ jobs:
                   import os, re, sys
                   from pathlib import Path
 
-                  PKG, NAME = "git.blackspectrum.heliboard", "Hyboard0"
+                  PKG, NAME = "git.blackspectrum.hyboard0", "Hyboard0"
                   REPO = "https://github.com/" + os.environ["GITHUB_REPOSITORY"]
                   main = Path("app/src/main")
                   res = main / "res"
