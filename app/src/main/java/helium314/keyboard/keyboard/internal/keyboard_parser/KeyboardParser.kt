@@ -66,11 +66,11 @@ class KeyboardParser(private val params: KeyboardParams, private val context: Co
         if (params.mId.element.isBottomRow) {
             heightRescale = 4f
             // to have same height as alpha keyboard we act as if we had the default number of rows
-            val virtualRows = if (Settings.getValues().mShowsNumberRow) 5 else 4 // determine from Settings, because it's not actually in params for bottom rows
-            // params rescale is not perfect, especially mTopPadding may cause 1 pixel offsets because it's already been converted to int once
-            params.mOccupiedHeight /= virtualRows
-            params.mBaseHeight /= virtualRows
-            params.mTopPadding = (params.mTopPadding.toDouble() / virtualRows).roundToInt()
+            val rowCount = if (Settings.getValues().mShowsNumberRow) 5 else 4
+            val virtualRows = rowCount / Settings.getValues().mEmojiBottomRowScale
+            params.mOccupiedHeight = (params.mOccupiedHeight / virtualRows).toInt()
+            params.mBaseHeight = (params.mBaseHeight / virtualRows).roundToInt()
+            params.mTopPadding = (params.mTopPadding / virtualRows).toInt()
         } else {
             // rescale height if we have anything but the usual 4 rows
             heightRescale = if (keysInRows.size != 4) 4f / keysInRows.size else 1f

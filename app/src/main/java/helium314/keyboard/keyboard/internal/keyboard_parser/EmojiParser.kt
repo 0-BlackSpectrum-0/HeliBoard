@@ -24,13 +24,14 @@ class EmojiParser(private val params: KeyboardParams, private val context: Conte
 
     fun parse(): ArrayList<ArrayList<KeyParams>> {
         val emojiFileName = getEmojiFileName(params.mId.element)
-        val emojiLines = if (emojiFileName == null) {
-            listOf( // special template keys for recents category
+        val emojiLines = when {
+            params.mId.element == KeyboardElement.EMOJI_EMOTICONS ->
+                getEmoticons(context).lines().map { it.trim() }.filter { it.isNotEmpty() }
+            emojiFileName == null -> listOf(
                 StringUtils.newSingleCodePointString(Constants.RECENTS_TEMPLATE_KEY_CODE_0),
                 StringUtils.newSingleCodePointString(Constants.RECENTS_TEMPLATE_KEY_CODE_1),
             )
-        } else {
-            loadEmojiFile(emojiFileName, context)
+            else -> loadEmojiFile(emojiFileName, context)
         }
         if (params.mId.element == KeyboardElement.EMOJI_PEOPLE) {
             loadEmojiDefaultVersionsAndPopupSpecs(context, emojiLines)
@@ -128,6 +129,12 @@ private fun loadEmojiDefaultVersionsAndPopupSpecs(context: Context, category2Emo
             .takeIf { it.isNotEmpty() }?.joinToString(",")?.let { emojiPopupSpecs[split.first()] = it }
     }
 }
+
+/** user defined emoticons, one per line, falls back to the bundled list */
+fun getEmoticons(context: Context): String =
+    context.prefs().getString(Settings.PREF_EMOTICONS, Defaults.PREF_EMOTICONS)!!.ifBlank {
+        loadEmojiFile(getEmojiFileName(KeyboardElement.EMOJI_EMOTICONS)!!, context).joinToString("\n")
+    }
 
 private fun getEmojiFileName(category: KeyboardElement) = when (category) {
     KeyboardElement.EMOJI_SMILEYS -> "SMILEYS_AND_EMOTION.txt"

@@ -346,7 +346,7 @@ class KeyboardState(private val switchActions: SwitchActions) {
             // In symbols mode, the shift key is actually the more-symbols toggle
             when (mode) {
                 Mode.ALPHABET -> {}
-                Mode.SYMBOLS -> {
+                Mode.SYMBOLS, Mode.NUMPAD -> {
                     setLayout(Utility.SYMBOLS_SHIFTED)
                     return
                 }

@@ -2655,6 +2655,7 @@ public final class InputLogic {
     }
 
     private void setInlineEmojiSearchAction(boolean on) {
+        if (KeyboardSwitcher.getInstance().isShowingEmojiPalettes()) return;
         if (on != isInlineEmojiSearchAction()) {
             KeyboardSwitcher.getInstance().loadKeyboard(mLatinIME.getCurrentInputEditorInfo(), Settings.getValues(),
                             mLatinIME.getCurrentAutoCapsState(), mLatinIME.getCurrentRecapitalizeState(),
